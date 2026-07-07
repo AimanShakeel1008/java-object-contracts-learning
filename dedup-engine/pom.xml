@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pom.xml is Maven's control file: it tells Maven what this project is called,
+     which Java version to compile with, which libraries we need, and how to run tests.
+     "POM" stands for Project Object Model - Maven's model of the project. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <!-- The version of the POM file format itself; 4.0.0 is the standard for Maven 3. -->
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- groupId + artifactId + version together uniquely name this project.
+         groupId is like a family name (reversed domain style, matches our package). -->
+    <groupId>com.corejava</groupId>
+    <!-- artifactId is this specific project's name; it becomes the jar file's name. -->
+    <artifactId>dedup-engine</artifactId>
+    <!-- SNAPSHOT means "still in development, not a released version". -->
+    <version>1.0-SNAPSHOT</version>
+    <!-- We produce a plain jar (a zip of compiled classes), not a web app. -->
+    <packaging>jar</packaging>
+
+    <properties>
+        <!-- Pin the course's Java version: compile FOR Java 21 (LTS), so the compiler
+             rejects anything newer and the bytecode runs on any Java 21+ JVM. -->
+        <maven.compiler.release>21</maven.compiler.release>
+        <!-- Read all source files as UTF-8 so builds behave the same on every OS. -->
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Pin ONE JUnit 5 version for the whole course in one place,
+             so every reference below stays in sync. (Version to verify: 5.13.4
+             was the latest JUnit 5.x at course setup; JUnit 6 exists but this
+             course deliberately stays on the 5.x line named in the curriculum.) -->
+        <junit.version>5.13.4</junit.version>
+    </properties>
+
+    <dependencies>
+        <!-- JUnit 5 ("Jupiter") - the testing library. The 'junit-jupiter' artifact
+             bundles the API we write tests against and the engine that runs them. -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <!-- 'test' scope: available in src/test only, never shipped with the app. -->
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Surefire is the plugin that actually runs tests during 'mvn test'.
+                 We pin a modern version because old defaults cannot see JUnit 5 tests
+                 (they silently run 0 tests - a classic trap). Version to verify: 3.5.2. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
+            <!-- Exec plugin lets us run our main class with 'mvn exec:java' without
+                 hand-building a classpath. Version to verify: 3.5.0. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <!-- Default main class, so 'mvn exec:java' alone works with no -D flags
+                         (which also sidesteps PowerShell's awkward -D quoting). -->
+                    <mainClass>com.corejava.dedup.DedupApp</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
