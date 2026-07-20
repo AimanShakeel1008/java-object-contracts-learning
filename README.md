@@ -25,10 +25,19 @@ mvn test
 mvn compile exec:java
 ```
 
+## How to read the lessons
+
+The lessons are **standalone HTML pages** — open them by double-clicking; no server, no build step, no internet connection needed.
+
+**Start here: [`lessons/index.html`](lessons/index.html)** — the course map, with a "you are here" roadmap and every lesson linked.
+
+Each page carries hand-drawn SVG diagrams, hover-to-define glossary terms, hidden-answer challenges, "check your understanding" prompts, and occasionally a small interactive simulation. Everything adapts to your system's light or dark theme, and every page prints cleanly to PDF (Ctrl+P) with the navigation chrome stripped out.
+
 ## Repository layout
 
 * `dedup-engine/` — the Maven project (JUnit 5.13.4 pinned)
-* `lessons/` — one markdown file per lesson
+* `lessons/` — one standalone HTML page per lesson, plus `index.html` (the course map)
+* `lessons/assets/lesson.css` — the single shared stylesheet every lesson links to
 * `glossary.md` — every term the course introduces, in plain language
 * `almanac.md` — rules of thumb, contracts, and gotchas, lesson by lesson
 * `troubleshooting.md` — decodes the errors you're likely to hit

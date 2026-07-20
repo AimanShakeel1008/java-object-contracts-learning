@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 00 — Kickoff: The Contracts Every Object Silently Signs</title>
+<link rel="stylesheet" href="assets/lesson.css">
+</head>
+<body>
+
+<div class="page">
+
+<!-- ===================== STICKY TABLE OF CONTENTS ===================== -->
+<aside class="toc" aria-label="Table of contents">
+  <p class="toc-title">Lesson 00 · Contents</p>
+  <ol>
+    <li><a href="#s1">The pain</a></li>
+    <li><a href="#s2">Real-world analogy</a></li>
+    <li><a href="#s3">The concept explained</a></li>
+    <li><a href="#s4">The wrong way</a></li>
+    <li><a href="#s5">The right way</a></li>
+    <li><a href="#s6">Applied to dedup-engine</a></li>
+    <li><a href="#s7">In the wild</a></li>
+    <li><a href="#s8">Gotchas</a></li>
+    <li><a href="#s9">Tradeoffs</a></li>
+    <li><a href="#s10">Key takeaways</a></li>
+    <li><a href="#s11">Challenge</a></li>
+    <li><a href="#s12">Almanac update</a></li>
+    <li><a href="#s13">What is next</a></li>
+  </ol>
+  <div class="toc-foot">
+    <span class="disabled">← Prev · none</span>
+    <a href="index.html">↑ Course map</a>
+    <span class="disabled">Next · Lesson 01 (not written yet)</span>
+  </div>
+</aside>
+
+<!-- ============================== LESSON ============================== -->
+<main>
+
+<header class="banner">
+  <p class="kicker">Core Java · Course 03 · Object Contracts</p>
+  <h1>Lesson 00 — Kickoff: The Contracts Every Object Silently Signs</h1>
+  <p class="subtitle">Every class you write signs four agreements the moment it exists. This lesson shows you the agreements, breaks them on purpose, and builds the harness that will judge every repair.</p>
+  <p class="meta">
+    <strong>Position:</strong> Lesson 00 of 05 (the kickoff)<br>
+    <strong>Project files created:</strong> <code>dedup-engine/pom.xml</code>, <code>CustomerRecord.java</code>, <code>DedupApp.java</code>, <code>DedupEngineSmokeTest.java</code><br>
+    <strong>Course files created:</strong> <code>glossary.md</code>, <code>almanac.md</code>, <code>README.md</code>, <code>troubleshooting.md</code><br>
+    <strong>Prerequisites:</strong> Course 01 (JVM Internals &amp; Memory Management — especially: objects live on the heap, variables hold references) and Course 02 (OOP In Depth — especially: inheritance, <code>Object</code> as the root class, method overriding).
+  </p>
+</header>
+
+<!-- ---------------------------- SECTION 1 ---------------------------- -->
+<section id="s1">
+<h2>The pain</h2>
+
+<p>Picture this. You work at a company that collects customer sign-ups from three different sources: the website, a mobile app, and a partner's spreadsheet. Every night, a job merges them into one list. Naturally, the same person sometimes appears twice — Asha signed up on the website in January and again through the app in March. Marketing wants each customer emailed <strong>once</strong>. So a developer writes the obvious code: pour all the records into a <code>HashSet</code> — Java's built-in "no duplicates allowed" collection — and email whoever is left. Simple, clean, ships on Friday.</p>
+
+<p>Monday morning: Asha got the email twice. So did four thousand other people. Nothing crashed. No error appeared in any log. The code compiled perfectly, ran perfectly, and produced quietly wrong results — the most dangerous kind of bug, because nobody is alerted to go looking for it. The developer stares at the code for an hour: the records for Asha are <em>character-for-character identical</em>. Same id. Same name. Same email. And <code>HashSet</code> — whose one job is removing duplicates — kept both.</p>
+
+<p>Here is the uncomfortable truth this course is built on: <code>HashSet</code> did nothing wrong. It asked Asha's two records a question — "are you two equal?" — and the records answered <strong>no</strong>. They answered no because nobody taught them how to answer, so they fell back on a default answer inherited from the dawn of their class hierarchy, and that default is almost never what you mean. This course is about that question, the handful of others like it ("what is your hash code?", "which of you comes first?", "how do you describe yourself in text?"), and what happens to real programs when the answers are wrong. Every lesson first breaks something in front of you, then repairs it.</p>
+
+<div class="callout realworld">
+<p>This exact bug has a name on incident reports: a <em>silent data-quality regression</em>. It is beloved of interviewers precisely because it separates people who have only read about <code>HashSet</code> from people who have debugged one at 2&nbsp;a.m. "Why did my <code>HashSet</code> keep two identical objects?" is one of the most-asked Java questions of all time — and the answer is the next five lessons.</p>
+</div>
+</section>
+
+<!-- ---------------------------- SECTION 2 ---------------------------- -->
+<section id="s2">
+<h2>Real-world analogy</h2>
+
+<p>Think about what happens when you rent an apartment. You sign a lease — an agreement that says: you promise to pay rent and not wreck the place, and in exchange the landlord promises you a working home. Crucially, the building's whole system <em>relies</em> on everyone honoring their lease without checking daily: the electricity company bills the unit, the mail carrier delivers to the box, the super fixes what breaks. If you quietly stop honoring your side, things don't explode instantly — mail piles up, bills misroute, and weeks later something important is simply <em>wrong</em>, and tracing it back to the broken agreement takes forever.</p>
+
+<p>Now map that onto Java:</p>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>Apartment world</th><th>Java world</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>The lease you signed</td><td>The promises attached to methods like <code>equals</code> and <code>hashCode</code></td></tr>
+    <tr><td>You, the tenant</td><td>Your class (for us: <code>CustomerRecord</code>)</td></tr>
+    <tr><td>The building's systems (mail, billing, repairs) that trust the lease</td><td>The JDK's collections (<code>HashSet</code>, <code>HashMap</code>, <code>TreeSet</code>, sorting) that trust those methods</td></tr>
+    <tr><td>"I never actually signed anything!"</td><td>You never wrote <code>equals</code> — but your class inherited a default one, so as far as Java is concerned, you signed</td></tr>
+    <tr><td>Mail silently piling up weeks later</td><td>Duplicates surviving, records vanishing, sorted sets disagreeing — with no exception thrown</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>The sharpest part of the analogy: <strong>you cannot decline the lease.</strong> Every class you write automatically inherits <code>equals</code>, <code>hashCode</code>, and <code>toString</code> from its ultimate ancestor. The only choice you get is whether the promises those methods make match what your class actually means. This course teaches you to make them match.</p>
+</section>
+
+<!-- ---------------------------- SECTION 3 ---------------------------- -->
+<section id="s3">
+<h2>The concept explained</h2>
+
+<h3>3.1 What "contract" means here</h3>
+
+<p>In everyday life, an agreement where each side makes promises the other side relies on is a contract. In programming, the word means the same thing, minus the lawyers: a <strong>contract</strong> is a set of promises about how a method behaves — promises that <em>other code you didn't write</em> depends on to work correctly. The promise is not enforced by the compiler; the code compiles fine whether you keep it or not. It is enforced by <em>consequences</em>: break it, and the code that trusted you misbehaves. That is why contract bugs are silent — no referee blows a whistle.</p>
+
+<h3>3.2 Where the contracts come from: class <code>Object</code></h3>
+
+<p>From course 02 you know that every class in Java, whether you say so or not, ultimately extends one root class. That root class is called <code>Object</code>, and it lives in the JDK (<code>java.lang.Object</code>). Because everything extends it, every object in every Java program — yours, the JDK's, a library's — carries the methods <code>Object</code> defines. Four of them matter enormously for everyday code:</p>
+
+<figure class="fig">
+<svg viewBox="0 0 720 404" role="img" aria-label="Diagram: java.lang.Object sits at the top and hands down equals, hashCode and toString to every class, including CustomerRecord; compareTo is drawn with a dashed outline because it is not inherited but opted into through the Comparable interface.">
+  <defs>
+    <marker id="d1-head" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" class="fig-head-jdk"/>
+    </marker>
+    <marker id="d1-head-mine" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" class="fig-head-mine"/>
+    </marker>
+  </defs>
+
+  <!-- The root class -->
+  <rect x="210" y="14" width="300" height="58" rx="10" class="fig-jdk"/>
+  <text x="360" y="40" text-anchor="middle" class="fig-h fig-t-jdk">java.lang.Object</text>
+  <text x="360" y="58" text-anchor="middle" class="fig-s">the root ancestor of every Java class</text>
+
+  <line x1="360" y1="72" x2="360" y2="88" class="fig-arrow-jdk" marker-end="url(#d1-head)"/>
+
+  <!-- Container: what you inherit -->
+  <rect x="96" y="94" width="528" height="212" rx="12" class="fig-panel"/>
+  <text x="112" y="112" class="fig-s">WHAT EVERY OBJECT CARRIES</text>
+
+  <!-- row 1 -->
+  <rect x="110" y="120" width="500" height="42" rx="8" class="fig-jdk"/>
+  <text x="124" y="139" class="fig-mono">equals(Object other)</text>
+  <text x="124" y="155" class="fig-s">default: compares memory addresses</text>
+  <text x="596" y="146" text-anchor="end" class="fig-l">“Am I equal to that object?”</text>
+
+  <!-- row 2 -->
+  <rect x="110" y="168" width="500" height="42" rx="8" class="fig-jdk"/>
+  <text x="124" y="187" class="fig-mono">hashCode()</text>
+  <text x="124" y="203" class="fig-s">default: derived from object identity</text>
+  <text x="596" y="194" text-anchor="end" class="fig-l">“Summarise yourself as a number.”</text>
+
+  <!-- row 3 -->
+  <rect x="110" y="216" width="500" height="42" rx="8" class="fig-jdk"/>
+  <text x="124" y="235" class="fig-mono">toString()</text>
+  <text x="124" y="251" class="fig-s">default: ClassName@hexcode</text>
+  <text x="596" y="242" text-anchor="end" class="fig-l">“Describe yourself as text.”</text>
+
+  <!-- row 4: NOT inherited -->
+  <rect x="110" y="264" width="500" height="42" rx="8" class="fig-ghost"/>
+  <text x="124" y="283" class="fig-mono">compareTo(T other)</text>
+  <text x="124" y="299" class="fig-s">not inherited — opt in via Comparable</text>
+  <text x="596" y="290" text-anchor="end" class="fig-l">“Do I come before or after you?”</text>
+
+  <line x1="360" y1="306" x2="360" y2="330" class="fig-arrow-mine" marker-end="url(#d1-head-mine)"/>
+
+  <!-- Your class -->
+  <rect x="180" y="336" width="360" height="58" rx="10" class="fig-mine"/>
+  <text x="360" y="362" text-anchor="middle" class="fig-h fig-t-mine">CustomerRecord — your class</text>
+  <text x="360" y="380" text-anchor="middle" class="fig-s">receives all of the above, whether or not you think about it</text>
+</svg>
+<figcaption><strong>Colour code, used identically on every diagram in this course:</strong> <span class="fig-cap-jdk">indigo</span> = the JDK's own code (<code>Object</code>, the collections); <span class="fig-cap-mine">teal</span> = code you write; a <strong>dashed outline</strong> = something that is <em>not</em> automatic. Note the fourth row: <code>compareTo</code> is dashed because, unlike the other three, you do not get it for free.</figcaption>
+</figure>
+
+<p>Each of these comes with a documented contract in the JDK — real paragraphs in the official documentation of <code>Object</code> spelling out promises like "if <code>a.equals(b)</code> is true, then <code>b.equals(a)</code> must be true." The collections in <code>java.util</code> are written assuming every object keeps those promises.</p>
+
+<h3>3.3 What the <em>default</em> versions actually do</h3>
+
+<p>Since you inherit these methods, you always have them — but the inherited bodies are primitive:</p>
+
+<ul>
+  <li><strong>Default <code>equals</code>:</strong> returns true only if the two references point at <em>the exact same object in memory</em>. From course 01, you know a variable holds a reference — essentially the address of an object on the heap. Default <code>equals</code> compares addresses. Two <code>CustomerRecord</code> objects built from identical data live at two different addresses, so default <code>equals</code> says: not equal. Asha ≠ Asha.</li>
+  <li><strong>Default <code>hashCode</code>:</strong> returns a number derived from the object's identity (typically related to its memory address — the exact scheme varies by JVM), so two identical-data objects get <em>different</em> numbers. Lesson 02 shows why that makes records vanish inside hash-based collections.</li>
+  <li><strong>Default <code>toString</code>:</strong> returns the class name, an <code>@</code> sign, and the hash code in hexadecimal (base-16 digits, 0–9 then a–f) — something like <code>com.corejava.dedup.CustomerRecord@1b6d3586</code>. Technically honest, humanly useless.</li>
+  <li><strong><code>compareTo</code>:</strong> doesn't exist at all by default. Ordering is opt-in — you must declare your class implements the <code>Comparable</code> interface. Until you do, asking Java to sort your objects without help throws an exception. Lesson 03 covers it.</li>
+</ul>
+
+<p>There is a name for the distinction the default <code>equals</code> gets wrong. Asking "are these two references pointing at the very same object?" is called <strong>reference equality</strong> (or identity) — Java's <code>==</code> operator asks exactly this. Asking "do these two objects <em>mean</em> the same thing, even if they are separate objects?" is called <strong>logical equality</strong> — what <code>equals</code> is <em>supposed</em> to answer for data-carrying classes.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 720 300" role="img" aria-label="Before-and-after diagram contrasting reference equality with logical equality. On the left, two variables point at one single object, so double-equals is true. On the right, two variables point at two separate objects holding identical data, so the default equals returns false even though the data is the same.">
+  <defs>
+    <marker id="d2-head" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" class="fig-head"/>
+    </marker>
+  </defs>
+
+  <!-- LEFT PANEL: reference equality -->
+  <rect x="8" y="26" width="330" height="262" rx="12" class="fig-panel"/>
+  <text x="173" y="50" text-anchor="middle" class="fig-h">Reference equality — what <tspan class="fig-mono">==</tspan> asks</text>
+
+  <rect x="42" y="66" width="86" height="32" rx="7" class="fig-ext"/>
+  <text x="85" y="87" text-anchor="middle" class="fig-mono">a</text>
+  <rect x="218" y="66" width="86" height="32" rx="7" class="fig-ext"/>
+  <text x="261" y="87" text-anchor="middle" class="fig-mono">b</text>
+
+  <path d="M85,98 L140,168" class="fig-arrow" marker-end="url(#d2-head)"/>
+  <path d="M261,98 L206,168" class="fig-arrow" marker-end="url(#d2-head)"/>
+
+  <rect x="96" y="174" width="154" height="60" rx="9" class="fig-data"/>
+  <text x="173" y="196" text-anchor="middle" class="fig-l fig-t-data">ONE object</text>
+  <text x="173" y="214" text-anchor="middle" class="fig-mono">C-001 · Asha</text>
+  <text x="173" y="228" text-anchor="middle" class="fig-s">heap address 0x1b6d</text>
+
+  <text x="173" y="262" text-anchor="middle" class="fig-l fig-t-good">a == b  →  true</text>
+  <text x="173" y="278" text-anchor="middle" class="fig-s">one address, compared with itself</text>
+
+  <!-- RIGHT PANEL: logical equality -->
+  <rect x="382" y="26" width="330" height="262" rx="12" class="fig-panel-bad"/>
+  <text x="547" y="50" text-anchor="middle" class="fig-h">Logical equality — what <tspan class="fig-mono">equals</tspan> should ask</text>
+
+  <rect x="412" y="66" width="86" height="32" rx="7" class="fig-ext"/>
+  <text x="455" y="87" text-anchor="middle" class="fig-mono">a</text>
+  <rect x="596" y="66" width="86" height="32" rx="7" class="fig-ext"/>
+  <text x="639" y="87" text-anchor="middle" class="fig-mono">c</text>
+
+  <path d="M455,98 L455,168" class="fig-arrow" marker-end="url(#d2-head)"/>
+  <path d="M639,98 L639,168" class="fig-arrow" marker-end="url(#d2-head)"/>
+
+  <rect x="392" y="174" width="126" height="60" rx="9" class="fig-data"/>
+  <text x="455" y="196" text-anchor="middle" class="fig-l fig-t-data">object #1</text>
+  <text x="455" y="214" text-anchor="middle" class="fig-mono">C-001 · Asha</text>
+  <text x="455" y="228" text-anchor="middle" class="fig-s">at 0x1b6d</text>
+
+  <rect x="576" y="174" width="126" height="60" rx="9" class="fig-data"/>
+  <text x="639" y="196" text-anchor="middle" class="fig-l fig-t-data">object #2</text>
+  <text x="639" y="214" text-anchor="middle" class="fig-mono">C-001 · Asha</text>
+  <text x="639" y="228" text-anchor="middle" class="fig-s">at 0x4f2a</text>
+
+  <text x="547" y="262" text-anchor="middle" class="fig-l fig-t-bad">default equals  →  false</text>
+  <text x="547" y="278" text-anchor="middle" class="fig-s">same meaning, different addresses — the bug</text>
+
+  <!-- VS badge -->
+  <circle cx="360" cy="157" r="23" class="fig-vs-circle"/>
+  <text x="360" y="162" text-anchor="middle" class="fig-vs-text">VS</text>
+</svg>
+<figcaption><strong>The whole course in one picture.</strong> The default <code>equals</code> answers the left-hand question. Data-carrying classes almost always need the right-hand one. <span class="fig-cap-data">Ochre</span> = objects living on the heap; <span class="fig-cap-bad">plum</span> = the broken outcome.</figcaption>
+</figure>
+
+<p>Lesson 01 is devoted to this pair; for now, hold onto the headline: <strong>the default <code>equals</code> answers the identity question when you almost always need the meaning question.</strong></p>
+
+<details class="check">
+<summary>If <code>a</code> and <code>b</code> point at the same object, is the default <code>equals</code> wrong?</summary>
+<div class="details-body">
+<p><strong>No — and that is what makes this bug so slippery.</strong> The default <code>equals</code> is <em>correct</em> whenever the two references really are the same object; it returns <code>true</code> and everyone is happy. It is only wrong for the <em>other</em> kind of duplicate: two separate objects carrying identical data. So the default works often enough in small tests to lull you into trusting it, then fails on exactly the case a dedup engine cares about.</p>
+</div>
+</details>
+
+<h3>3.4 The tool words you'll see today</h3>
+
+<p>This lesson also scaffolds the project — "to scaffold" just means to put up the supporting structure before the real building starts, like the temporary framework around a construction site. Four tool terms, each explained once, here:</p>
+
+<ol>
+  <li><strong>Maven.</strong> When a project grows past one file, someone must compile the code in the right order, fetch the libraries it uses, run the tests, and package the result. Doing that by hand with <code>javac</code> gets miserable fast. A program that automates all of it from one recipe file is called a <em>build tool</em>, and <strong>Maven</strong> is the standard one in the Java world (you installed it in course 01). One command — <code>mvn test</code> — compiles everything and runs every test.</li>
+  <li><strong><code>pom.xml</code>.</strong> Maven's recipe file, one per project, written in XML. POM stands for <em>Project Object Model</em> — Maven's description of your project: its name, its Java version, its libraries, its plugins. Ours pins Java 21 (an <strong>LTS</strong> release — Long-Term Support, a version the vendor promises to maintain for years, which is why companies standardize on it).</li>
+  <li><strong>Dependency.</strong> A library your project uses but doesn't contain — code someone else wrote, fetched by Maven from a central online repository. You declare it in <code>pom.xml</code> ("I depend on JUnit"), and Maven downloads it the first time it needs it.</li>
+  <li><strong>JUnit and unit tests.</strong> A <strong>unit test</strong> is a small program whose only job is to check that another piece of your code behaves as expected — it states a fact ("adding a duplicate to the set leaves size at 2") and fails loudly if the fact is false. The statement itself is called an <strong>assertion</strong> (from "to assert": to state firmly). <strong>JUnit 5</strong> is the standard Java library for writing and running such tests. The value for this course specifically: because every lesson's claims become assertions, <code>mvn test</code> turns the whole course into something <em>you can verify on your machine</em> at any moment. We pin JUnit <strong>5.13.4</strong> for the whole course (a JUnit 6 exists as of 2026, but the curriculum pins the 5.x line; version current at setup — verify against the JUnit site if downloads fail).</li>
+</ol>
+
+<p>One more collection word used today, at preview depth only: <strong><code>HashSet</code></strong> is Java's standard implementation of a <em>set</em> — a collection that stores each distinct element once, rejecting duplicates. <em>How</em> it decides "duplicate" (the hashing machinery) is exactly lessons 01–02, and the deep tour of its internals belongs to course 04. Today we only use its public promise: no duplicates — <em>if</em> your objects keep their contracts.</p>
+
+<h3>3.5 The shape of the whole course</h3>
+
+<pre class="ascii"><code>Lesson 01  equals        "Am I equal to you?"          -&gt; duplicates finally detected
+Lesson 02  hashCode      "Summarize yourself"          -&gt; HashSet dedup actually works
+Lesson 03  Comparable    "Who comes first?"            -&gt; records sort; TreeSet vs HashSet truce
+Lesson 04  toString      "Describe yourself"           -&gt; readable logs; Objects utilities
+Lesson 05  record        all four contracts, generated -&gt; the modern ending</code></pre>
+</section>
+
+<!-- ---------------------------- SECTION 4 ---------------------------- -->
+<section id="s4">
+<h2>The wrong way</h2>
+
+<div class="callout warn">
+<p><strong>WRONG APPROACH</strong> — and this time, the wrong way <em>is the project's starting state</em>. <code>CustomerRecord</code> below defines no <code>equals</code>, no <code>hashCode</code>, no <code>toString</code>. That's not an oversight for us to tut at; it is exactly what every Java class looks like the moment it's written, which is why this bug is everywhere.</p>
+</div>
+
+<p>The full commented code is on disk (paths in the header block); here is the essence of what makes it wrong:</p>
+
+<pre class="code"><code><span class="kw">public class</span> <span class="ty">CustomerRecord</span> {
+    <span class="kw">private final</span> <span class="ty">String</span> id;      <span class="cm">// identity data...</span>
+    <span class="kw">private final</span> <span class="ty">String</span> name;    <span class="cm">// ...that the class stores...</span>
+    <span class="kw">private final</span> <span class="ty">String</span> email;   <span class="cm">// ...but never uses to answer "am I equal to you?"</span>
+    <span class="cm">// constructor + getters only. equals/hashCode/toString: inherited defaults.</span>
+}</code></pre>
+
+<p>And <code>DedupApp</code> trusts <span class="term" tabindex="0" data-def="A collection that keeps each distinct element once. It delegates 'what counts as a duplicate' entirely to your objects' equals and hashCode."><code>HashSet</code></span> to deduplicate three records, two of which are Asha twice.</p>
+
+<div class="callout prediction">
+<p>Section 4's app output — run it and let the machine be the judge:</p>
+<pre class="ascii"><code>Loaded 3 records; 2 of them describe the same customer (C-001).
+first.equals(duplicateOfFirst) = <span class="ko">false</span>
+Records after deduplication: <span class="ko">3</span> (expected: 2)
+What a record looks like when printed: <span class="ko">com.corejava.dedup.CustomerRecord@1b6d3586</span></code></pre>
+</div>
+
+<p>Three failures in four lines: identical records claim to be unequal, the "dedup engine" deduplicates nothing, and the printed record is gibberish. (The hex code after <code>@</code> will differ on your machine — it derives from object identity, which varies run to run.)</p>
+</section>
+
+<!-- ---------------------------- SECTION 5 ---------------------------- -->
+<section id="s5">
+<h2>The right way</h2>
+
+<p>The right way is the next five lessons — a kickoff has no fix to show yet, and pretending otherwise would skip the pain that makes the fix stick. What this lesson <em>does</em> build correctly is the harness that will judge every future fix: the <span class="term" tabindex="0" data-def="A build tool that compiles, fetches libraries, tests and packages a Java project from one recipe file (pom.xml).">Maven</span> project and the smoke test.</p>
+
+<p><code>DedupEngineSmokeTest</code> (full commented source on disk) pins down today's broken reality as three executable facts:</p>
+
+<ol>
+  <li><code>toolchainRunsTests</code> — asserts <code>1 + 1 == 2</code>. If this passes, JDK 21 + Maven + <span class="term" tabindex="0" data-def="The standard Java library for writing and running unit tests. Pinned at 5.13.4 for this course.">JUnit</span> + <span class="term" tabindex="0" data-def="The Maven plugin that actually runs the tests during 'mvn test'. Pinned at 3.5.2 because old versions silently ignore JUnit 5 tests.">Surefire</span> are all correctly wired. If it can't even run, the problem is setup, not Java (see <a href="../troubleshooting.md">troubleshooting.md</a>).</li>
+  <li><code>identicalRecordsAreNotEqualYet</code> — asserts that two identical-data records are <strong>not</strong> equal. Passes today <em>because the code is broken</em>; lesson 01 flips it.</li>
+  <li><code>hashSetCannotDeduplicateYet</code> — asserts the set holds <strong>3</strong> records, not 2. Passes today for the same sad reason; lesson 02 flips it.</li>
+</ol>
+
+<p>Writing tests that assert the <em>current wrong</em> behavior is a real professional technique (often called characterization or <span class="term" tabindex="0" data-def="A test that asserts current behaviour — even wrong behaviour — so the suite stays green and any fix must consciously flip an assertion.">pinning tests</span>): the test suite stays green at every commit, and fixing the code forces you to consciously flip the assertion — the diff itself documents the repair.</p>
+
+<div class="callout realworld">
+<p>Pinning tests are how real teams take on a legacy codebase nobody understands. Before changing a line, you write tests that describe what the system <em>currently</em> does — bugs included. Then every future change shows up as a deliberate, reviewable assertion flip instead of a mystery. Michael Feathers' <em>Working Effectively with Legacy Code</em> is the standard reference; the technique is worth naming out loud in an interview.</p>
+</div>
+
+<h3>Runtime walkthrough of <code>mvn test</code></h3>
+
+<ol>
+  <li>Maven reads <code>pom.xml</code>, sees Java 21 and the JUnit 5.13.4 <span class="term" tabindex="0" data-def="A library your project uses but doesn't contain; declared in pom.xml and downloaded by Maven from a central repository.">dependency</span>; on first run it downloads JUnit (and its own plugins) from the central repository — expect a wall of <code>Downloading...</code> lines once, then never again.</li>
+  <li>Maven compiles <code>CustomerRecord</code> and <code>DedupApp</code> from <code>src/main/java</code>, then the test class from <code>src/test/java</code>.</li>
+  <li>Surefire (the test-running plugin) finds <code>DedupEngineSmokeTest</code> and runs its three <code>@Test</code> methods in no guaranteed order.</li>
+  <li>Each <span class="term" tabindex="0" data-def="The checked statement inside a test ('the set's size is 2') — from 'to assert': to state firmly.">assertion</span> is checked; all three hold; JUnit reports 3 run, 0 failures.</li>
+  <li>Maven prints <code>BUILD SUCCESS</code>.</li>
+</ol>
+
+<div class="callout prediction">
+<p>The tail of the test output — your exact lines will vary:</p>
+<pre class="ascii"><code><span class="dim">[INFO]</span> -------------------------------------------------------
+<span class="dim">[INFO]</span>  T E S T S
+<span class="dim">[INFO]</span> -------------------------------------------------------
+<span class="dim">[INFO]</span> Running com.corejava.dedup.DedupEngineSmokeTest
+<span class="dim">[INFO]</span> <span class="ko">Tests run: 3, Failures: 0, Errors: 0, Skipped: 0</span>
+<span class="dim">[INFO]</span> ------------------------------------------------------------------------
+<span class="dim">[INFO]</span> <span class="ko">BUILD SUCCESS</span>
+<span class="dim">[INFO]</span> ------------------------------------------------------------------------</code></pre>
+</div>
+
+<div class="callout try">
+<p>Run it yourself, in this order:</p>
+<pre class="code"><code><span class="cm"># 0) prerequisites check (from anywhere) - expect java 21.x and Maven 3.x</span>
+java -version
+mvn -version
+
+<span class="cm"># 1) from the repository root, enter the project</span>
+<span class="fn">cd</span> dedup-engine
+
+<span class="cm"># 2) run the tests</span>
+mvn test
+
+<span class="cm"># 3) run the app itself (mainClass is preconfigured in pom.xml)</span>
+mvn compile exec:java</code></pre>
+<p>Compare what you see against both predictions above (Section 4's app output, this section's test output). If anything differs, the machine is right — copy me what you saw and we will work out why. First <code>mvn test</code> ever on a machine downloads a lot; that's normal.</p>
+</div>
+</section>
+
+<!-- ---------------------------- SECTION 6 ---------------------------- -->
+<section id="s6">
+<h2>Applied to dedup-engine</h2>
+
+<p>This lesson <em>created</em> the engine, so "applied" means "born":</p>
+
+<ul>
+  <li><strong><code>dedup-engine/pom.xml</code></strong> — Maven recipe: Java 21 pinned via <code>maven.compiler.release</code>, JUnit pinned at 5.13.4, Surefire 3.5.2 (old Surefire versions silently ignore JUnit 5 tests — a trap worth pinning against), exec plugin preconfigured with our main class.</li>
+  <li><strong><code>CustomerRecord.java</code></strong> — the naive data class: three final <code>String</code> fields (<code>id</code>, <code>name</code>, <code>email</code>), constructor, getters, and deliberately nothing else.</li>
+  <li><strong><code>DedupApp.java</code></strong> — builds Asha, Ben, and Asha-again; asks <code>equals</code>; pours them into a <code>HashSet</code>; prints the failed dedup and the gibberish <code>toString</code>.</li>
+  <li><strong><code>DedupEngineSmokeTest.java</code></strong> — the three pinning tests described in Section 5.</li>
+</ul>
+
+<p><strong>What this adds:</strong> a compiling, green, runnable project that <em>visibly exhibits</em> every disease this course will cure, plus the test harness that will prove each cure. The project compiles and all tests pass (predicted — confirm with <code>mvn test</code>).</p>
+
+<h3>Numbered trace of the project as it stands</h3>
+
+<ol>
+  <li>JVM enters <code>DedupApp.main</code>.</li>
+  <li>Three <code>CustomerRecord</code> objects are allocated on the heap at three distinct addresses.</li>
+  <li><code>first.equals(duplicateOfFirst)</code> runs <code>Object</code>'s default equals, compares two different addresses, returns <code>false</code>.</li>
+  <li>The <code>HashSet</code> accepts all three elements because, by its rules (full mechanics in lesson 02), none of them equals any other.</li>
+  <li><code>size()</code> returns 3.</li>
+  <li>Printing <code>first</code> calls default <code>toString</code>, producing <code>ClassName@hex</code>.</li>
+  <li>Program exits.</li>
+</ol>
+
+<p>Step 4 is the one worth staring at. <code>HashSet</code> is not lazy or buggy — it is <em>obedient</em>. It knows nothing whatsoever about ids, names or emails. It asks your object one question and believes the answer completely:</p>
+
+<figure class="fig">
+<svg viewBox="0 0 640 400" role="img" aria-label="Vertical flow diagram showing HashSet.add delegating the duplicate decision to CustomerRecord.equals. HashSet asks the question, the learner's class answers false using Object's default equals, HashSet believes it and stores both records, and the result is a set of size three containing Asha twice.">
+  <defs>
+    <marker id="d3-head" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" class="fig-head"/>
+    </marker>
+  </defs>
+
+  <!-- step 1 -->
+  <text x="88" y="42" text-anchor="end" class="fig-s fig-t-jdk">JDK</text>
+  <rect x="100" y="10" width="440" height="54" rx="9" class="fig-jdk"/>
+  <text x="118" y="34" class="fig-mono">set.add(ashaFromApp)</text>
+  <text x="118" y="52" class="fig-s">the set must decide: brand-new element, or duplicate?</text>
+  <line x1="320" y1="64" x2="320" y2="86" class="fig-arrow" marker-end="url(#d3-head)"/>
+
+  <!-- step 2 -->
+  <text x="88" y="120" text-anchor="end" class="fig-s fig-t-jdk">JDK</text>
+  <rect x="100" y="88" width="440" height="54" rx="9" class="fig-jdk"/>
+  <text x="118" y="112" class="fig-l fig-t-jdk">HashSet asks the element a question</text>
+  <text x="118" y="130" class="fig-mono">ashaFromApp.equals(ashaFromWebsite) ?</text>
+  <line x1="320" y1="142" x2="320" y2="164" class="fig-arrow" marker-end="url(#d3-head)"/>
+
+  <!-- step 3: your code -->
+  <text x="88" y="198" text-anchor="end" class="fig-s fig-t-mine">YOUR CODE</text>
+  <rect x="100" y="166" width="440" height="54" rx="9" class="fig-mine"/>
+  <text x="118" y="190" class="fig-l fig-t-mine">CustomerRecord answers — with nothing of its own</text>
+  <text x="118" y="208" class="fig-s">no equals written → Object's default runs → addresses differ → false</text>
+  <line x1="320" y1="220" x2="320" y2="242" class="fig-arrow" marker-end="url(#d3-head)"/>
+
+  <!-- step 4 -->
+  <text x="88" y="276" text-anchor="end" class="fig-s fig-t-jdk">JDK</text>
+  <rect x="100" y="244" width="440" height="54" rx="9" class="fig-jdk"/>
+  <text x="118" y="268" class="fig-l fig-t-jdk">HashSet believes the answer completely</text>
+  <text x="118" y="286" class="fig-s">“not equal” → “not a duplicate” → store it as well</text>
+  <line x1="320" y1="298" x2="320" y2="320" class="fig-arrow" marker-end="url(#d3-head)"/>
+
+  <!-- step 5: result -->
+  <text x="88" y="354" text-anchor="end" class="fig-s fig-t-bad">RESULT</text>
+  <rect x="100" y="322" width="440" height="58" rx="9" class="fig-bad"/>
+  <text x="118" y="346" class="fig-l fig-t-bad">set.size() == 3 — Asha is in the set twice</text>
+  <text x="118" y="366" class="fig-s">no exception, no warning, no log line. The build is green.</text>
+</svg>
+<figcaption><strong>The delegation rule made visible.</strong> Every step is the JDK's <span class="fig-cap-jdk">(indigo)</span> except one — and that one, in <span class="fig-cap-mine">teal</span>, is where the entire outcome is decided. Fix the teal box and every indigo box starts behaving. That is why five lessons are spent on four methods.</figcaption>
+</figure>
+
+<h3>Watch the desk clerk work</h3>
+
+<p>The flow above is a still photograph. Because the whole bug lives in one yes/no answer, it is worth <em>toggling</em> that answer and watching the same three records produce two different sets:</p>
+
+<div class="sim">
+  <p class="sim-intro">Pick which <code>equals</code>/<code>hashCode</code> the records use, then admit the three records one at a time. Everything else — the records, the order, the <code>HashSet</code> — stays identical.</p>
+
+  <div class="sim-controls">
+    <span class="sim-controls-label">1 · Which contract do the records honour?</span>
+    <button type="button" class="sim-btn is-active" id="sim1-mode-default">Object's default (today's code)</button>
+    <button type="button" class="sim-btn" id="sim1-mode-fixed">A correct equals/hashCode (lessons 01–02)</button>
+  </div>
+
+  <div class="sim-controls">
+    <span class="sim-controls-label">2 · Admit records to the set</span>
+    <button type="button" class="sim-btn is-action" id="sim1-add1">add Asha (website)</button>
+    <button type="button" class="sim-btn is-action" id="sim1-add2">add Ben</button>
+    <button type="button" class="sim-btn is-action" id="sim1-add3">add Asha (app)</button>
+    <button type="button" class="sim-btn" id="sim1-reset">reset</button>
+  </div>
+
+  <pre class="sim-console" id="sim1-console" aria-live="polite" role="status">Set is empty. Contract mode: Object's default.
+Press a button above to add a record.</pre>
+
+  <div class="sim-tree" id="sim1-tree">set contents: (empty) — size 0</div>
+
+  <p class="sim-note"><strong>This is a model, not the real thing.</strong> No JVM is running here; this is a hand-written imitation of how <code>HashSet</code> consults <code>equals</code>. The actual authority is your machine: run <code>mvn compile exec:java</code> from <code>dedup-engine/</code> and see whether the real set agrees with this toy. If it doesn't, the machine is right and I want to hear about it.</p>
+</div>
+
+<script>
+/* Simulation 1 — HashSet admission desk.
+   Self-contained vanilla JS, no libraries, no network. IIFE so nothing leaks
+   into the global scope. Every id is prefixed sim1- for this lesson. */
+(function () {
+  "use strict";
+
+  /* The three records the project actually builds in DedupApp. */
+  var RECORDS = {
+    1: { key: "asha-web", id: "C-001", name: "Asha Rao",  email: "asha@example.com", label: "Asha (website)", addr: "0x1b6d" },
+    2: { key: "ben",      id: "C-002", name: "Ben Carter", email: "ben@example.com",  label: "Ben",            addr: "0x4f2a" },
+    3: { key: "asha-app", id: "C-001", name: "Asha Rao",  email: "asha@example.com", label: "Asha (app)",     addr: "0x7c91" }
+  };
+
+  var mode = "default";   /* "default" = Object's equals; "fixed" = value equals */
+  var contents = [];      /* what the modelled set currently holds */
+  var log = [];           /* console lines, newest last */
+
+  var consoleEl = document.getElementById("sim1-console");
+  var treeEl    = document.getElementById("sim1-tree");
+  var btnDefault = document.getElementById("sim1-mode-default");
+  var btnFixed   = document.getElementById("sim1-mode-fixed");
+
+  /* Escape anything we inject as HTML, so a stray < can never break the page. */
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  /* The ONE decision that differs between the two modes. */
+  function isEqual(a, b) {
+    if (mode === "default") {
+      return a.addr === b.addr;                       /* identity: same object? */
+    }
+    return a.id === b.id && a.name === b.name && a.email === b.email;  /* value */
+  }
+
+  function render() {
+    consoleEl.innerHTML = log.join("\n");
+    if (contents.length === 0) {
+      treeEl.innerHTML = "set contents: (empty) — size 0";
+      return;
+    }
+    var rows = contents.map(function (r) {
+      return '  <span class="node-in">✓ ' + esc(r.label) + "</span> " +
+             '<span class="mut">' + esc(r.id + " · " + r.addr) + "</span>";
+    });
+    treeEl.innerHTML = "set contents:\n" + rows.join("\n") +
+                       "\n\nsize() → " + contents.length;
+  }
+
+  function reset(message) {
+    contents = [];
+    log = [message];
+    render();
+  }
+
+  function add(n) {
+    var rec = RECORDS[n];
+    log.push('<span class="hi">set.add(' + esc(rec.label) + ")</span>");
+
+    /* The set compares the newcomer against everything already inside. */
+    var clash = null;
+    for (var i = 0; i < contents.length; i++) {
+      var verdict = isEqual(rec, contents[i]);
+      log.push('  asks: ' + esc(rec.label) + ".equals(" + esc(contents[i].label) + ") → " +
+               (verdict ? '<span class="ok">true</span>' : '<span class="mut">false</span>'));
+      if (verdict) { clash = contents[i]; break; }
+    }
+
+    if (clash) {
+      log.push('  <span class="skip">duplicate of ' + esc(clash.label) + " → rejected</span>");
+    } else {
+      contents.push(rec);
+      log.push('  <span class="ok">no match → stored. size is now ' + contents.length + "</span>");
+      if (mode === "default" && contents.length === 3) {
+        log.push('  <span class="bad">Asha is in the set twice. Nothing threw.</span>');
+      }
+    }
+    render();
+  }
+
+  function setMode(next) {
+    mode = next;
+    btnDefault.classList.toggle("is-active", mode === "default");
+    btnFixed.classList.toggle("is-active", mode === "fixed");
+    reset("Contract mode: " + (mode === "default"
+      ? "Object's default — equals compares heap addresses."
+      : "Correct value equals — compares id, name and email.") +
+      "\nSet emptied. Add the records again and watch the difference.");
+  }
+
+  btnDefault.addEventListener("click", function () { setMode("default"); });
+  btnFixed.addEventListener("click",   function () { setMode("fixed"); });
+  document.getElementById("sim1-add1").addEventListener("click", function () { add(1); });
+  document.getElementById("sim1-add2").addEventListener("click", function () { add(2); });
+  document.getElementById("sim1-add3").addEventListener("click", function () { add(3); });
+  document.getElementById("sim1-reset").addEventListener("click", function () {
+    reset("Set emptied. Contract mode unchanged.");
+  });
+})();
+</script>
+
+<details class="check">
+<summary>In the simulation, why does “Add Ben” behave identically in both modes?</summary>
+<div class="details-body">
+<p>Because Ben is not a duplicate under <em>either</em> definition. He has a different address <em>and</em> different id, name and email, so both the identity question and the meaning question return <code>false</code>, and he is stored either way. The two contracts only disagree about the pair of records that are <strong>different objects holding the same data</strong> — which is exactly the pair a dedup engine exists to catch, and exactly the pair the default gets wrong.</p>
+</div>
+</details>
+</section>
+
+<!-- ---------------------------- SECTION 7 ---------------------------- -->
+<section id="s7">
+<h2>In the wild</h2>
+
+<p>Open the JDK's own <code>String</code> class (in your IDE: Ctrl+click on the word <code>String</code> in any of our files) and you'll find it overrides all of today's cast: <code>equals</code> (character-by-character comparison), <code>hashCode</code> (a formula over the characters — lesson 02 shows the actual math), <code>toString</code> (returns itself), and <code>compareTo</code> (alphabetical-ish ordering; it declares <code>implements Comparable&lt;String&gt;</code> right in its class header). <code>String</code> is the JDK's model citizen of object contracts — which is precisely <em>why</em> strings behave so pleasantly in sets, as map keys, and in sorted lists, and why your own classes feel broken next to them until you do what <code>String</code> did.</p>
+
+<div class="callout note">
+<p>This is worth trying immediately, because it makes the asymmetry vivid: a <code>HashSet&lt;String&gt;</code> given <code>"asha"</code> twice ends up with one element, while a <code>HashSet&lt;CustomerRecord&gt;</code> given identical Ashas ends up with two. Same collection class, opposite behaviour — because <code>String</code> signed its contracts properly and <code>CustomerRecord</code> has not yet.</p>
+</div>
+</section>
+
+<!-- ---------------------------- SECTION 8 ---------------------------- -->
+<section id="s8">
+<h2>Gotchas and common mistakes</h2>
+
+<ul>
+  <li><strong>"It compiles and runs, so it's correct."</strong> <span class="term" tabindex="0" data-def="A set of promises about how a method behaves, which other code relies on. Not enforced by the compiler — breaking it causes silent misbehaviour, not errors.">Contract</span> bugs never fail the compile and rarely throw. People trust the absence of errors; with collections, trust the <em>output</em> instead — count what came out.</li>
+  <li><strong>Assuming <code>HashSet</code> compares field-by-field.</strong> It feels like a duplicate-detector should look at the data. It looks at nothing except what your <code>equals</code>/<code>hashCode</code> tell it. It delegates 100% of "what counts as duplicate" to your class.</li>
+  <li><strong>Old Surefire silently running 0 tests.</strong> With an ancient Surefire, <code>mvn test</code> can print <code>Tests run: 0</code> and still say BUILD SUCCESS — green with nothing checked. We pinned Surefire 3.5.2 to avoid it; if you ever see <code>Tests run: 0</code>, treat it as a failure and check the pin.</li>
+  <li><strong>PowerShell eating <code>-D</code> flags.</strong> On Windows PowerShell, <code>mvn exec:java -Dexec.mainClass=com.x.Y</code> can fail because PowerShell parses the dot-containing flag; quote it (<code>"-Dexec.mainClass=com.x.Y"</code>). We sidestepped this by putting <code>mainClass</code> in the pom so plain <code>mvn compile exec:java</code> works.</li>
+  <li><strong>Expecting the <code>@1b6d3586</code> part to match mine.</strong> That number comes from object identity and differs per run and per machine. If yours differs, nothing is wrong — that variability is itself a lesson-02 topic.</li>
+</ul>
+</section>
+
+<!-- ---------------------------- SECTION 9 ---------------------------- -->
+<section id="s9">
+<h2>Tradeoffs and when not to use this</h2>
+
+<p>Honest limits of this course's subject matter itself: you do <strong>not</strong> need to hand-write these contracts for every class. Classes you never compare, never put in sets, never use as map keys, and never sort can live on defaults forever — a short-lived helper object loses nothing. And since Java 16, the <code>record</code> keyword generates correct <code>equals</code>/<code>hashCode</code>/<code>toString</code> for pure data carriers automatically (lesson 05) — in modern codebases <em>that</em> is the default answer, and hand-writing is the exception for classes that can't be records.</p>
+
+<p>So why spend four lessons on the manual craft? Because (a) millions of existing classes predate records and you will read and fix them, (b) records only help when you know what the generated code promises, and (c) when a class <em>can't</em> be a record (mutable, inheriting, JPA-style frameworks), you're back to hand-writing with no safety net.</p>
+</section>
+
+<!-- ---------------------------- SECTION 10 --------------------------- -->
+<section id="s10">
+<h2>Key takeaways</h2>
+
+<ul>
+  <li>Every Java class inherits <code>equals</code>, <code>hashCode</code>, and <code>toString</code> from <code>Object</code>, so every object carries these contracts whether or not you ever think about them.</li>
+  <li>The inherited defaults answer the identity question — "are we the very same object in memory?" — while data-carrying classes almost always need the meaning question, "do we represent the same thing?".</li>
+  <li>Collections like <code>HashSet</code> delegate all duplicate-detection to your objects' <code>equals</code> and <code>hashCode</code>, so when the contracts are wrong the collection is wrong, silently, with no exception to alert you.</li>
+  <li>This course's project, dedup-engine, currently fails to deduplicate on purpose: three records go into the set and three come out, and the tests pin that broken behavior down so each future fix must consciously flip an assertion.</li>
+  <li>The toolchain is pinned — Java 21, JUnit 5.13.4, Surefire 3.5.2 — so <code>mvn test</code> is a one-command truth check you can run after every lesson.</li>
+</ul>
+</section>
+
+<!-- ---------------------------- SECTION 11 --------------------------- -->
+<section id="s11">
+<h2>Challenge</h2>
+
+<p>Without changing <code>CustomerRecord</code>, predict the output of this experiment — then reason about <em>why</em> line by line:</p>
+
+<pre class="code"><code><span class="ty">CustomerRecord</span> a = <span class="kw">new</span> <span class="ty">CustomerRecord</span>(<span class="str">"C-007"</span>, <span class="str">"Mira Sen"</span>, <span class="str">"mira@example.com"</span>);
+<span class="ty">CustomerRecord</span> b = a;                                                    <span class="cm">// note: no 'new'</span>
+<span class="ty">CustomerRecord</span> c = <span class="kw">new</span> <span class="ty">CustomerRecord</span>(<span class="str">"C-007"</span>, <span class="str">"Mira Sen"</span>, <span class="str">"mira@example.com"</span>);
+
+<span class="ty">System</span>.out.<span class="fn">println</span>(a.<span class="fn">equals</span>(b));   <span class="cm">// line 1</span>
+<span class="ty">System</span>.out.<span class="fn">println</span>(a == b);        <span class="cm">// line 2</span>
+<span class="ty">System</span>.out.<span class="fn">println</span>(a.<span class="fn">equals</span>(c));   <span class="cm">// line 3</span>
+<span class="ty">Set</span>&lt;<span class="ty">CustomerRecord</span>&gt; set = <span class="kw">new</span> <span class="ty">HashSet</span>&lt;&gt;();
+set.<span class="fn">add</span>(a); set.<span class="fn">add</span>(b); set.<span class="fn">add</span>(c);
+<span class="ty">System</span>.out.<span class="fn">println</span>(set.<span class="fn">size</span>());    <span class="cm">// line 4</span></code></pre>
+
+<details class="answer">
+<summary>Click to reveal the answer</summary>
+<div class="details-body">
+
+<div class="callout prediction">
+<pre class="ascii"><code><span class="ko">true</span>
+<span class="ko">true</span>
+<span class="ko">false</span>
+<span class="ko">2</span></code></pre>
+</div>
+
+<p><strong>Why:</strong> <code>b = a</code> copies the <em>reference</em>, not the object — after that line there is still only one Mira object, with two variables pointing at it. Default <code>equals</code> compares addresses, and <code>a</code> and <code>b</code> hold the same address, so line 1 is <code>true</code> — the default isn't <em>always</em> wrong, it's right exactly when the two references are the same object. Line 2 (<code>==</code>) asks the identity question directly and agrees: <code>true</code>. <code>c</code> is a genuinely separate object (<code>new</code> allocated fresh heap space) with identical data, so default <code>equals</code> compares two different addresses: <code>false</code>.</p>
+
+<p>For the set: <code>a</code> goes in; <code>b</code> is the same object as <code>a</code>, and even default equals detects that, so <code>b</code> is rejected as a duplicate; <code>c</code> looks distinct, so it's admitted. Size: <strong>2</strong>. The set <em>did</em> deduplicate — but only the same-object kind of duplicate, never the same-data kind. That gap is the entire course.</p>
+
+<div class="callout try">
+<p>To try it for real: drop the snippet into a <code>main</code> method in a throwaway class (e.g. <code>dedup-engine/src/main/java/com/corejava/dedup/experiments/ChallengeL00.java</code>, package <code>com.corejava.dedup.experiments</code>), then from <code>dedup-engine/</code> run:</p>
+<pre class="code"><code>mvn compile exec:java <span class="str">"-Dexec.mainClass=com.corejava.dedup.experiments.ChallengeL00"</span></code></pre>
+<p>Compare with the prediction — the machine wins.</p>
+</div>
+
+</div>
+</details>
+</section>
+
+<!-- ---------------------------- SECTION 12 --------------------------- -->
+<section id="s12">
+<h2>Almanac update</h2>
+
+<p>Added to <a href="../almanac.md">almanac.md</a> this lesson:</p>
+
+<ul>
+  <li>The <strong>four-contract map</strong> — which method answers which question.</li>
+  <li>The <strong>silent-failure rule</strong> — contract bugs never throw; count your collection's output.</li>
+  <li>The <strong>delegation rule</strong> — <code>HashSet</code> knows nothing about your data; it only knows what <code>equals</code>/<code>hashCode</code> say.</li>
+  <li>The <strong>pinned toolchain</strong> — Java 21, JUnit 5.13.4, Surefire 3.5.2.</li>
+</ul>
+</section>
+
+<!-- ---------------------------- SECTION 13 --------------------------- -->
+<section id="s13">
+<h2>What is next</h2>
+
+<p>Lesson 01 takes the single most-asked question in Java interviews — <code>==</code> versus <code>equals</code> — and goes to the bottom of it: reference versus logical equality, the string-pool surprise that makes <code>==</code> <em>sometimes</em> work on strings (the cruelest kind of sometimes), the five rules of the <code>equals</code> contract with each one violated before your eyes, and finally a correct <code>equals</code> for <code>CustomerRecord</code>, including the honest <code>getClass</code>-versus-<code>instanceof</code> debate most tutorials skip.</p>
+</section>
+
+<!-- ---------------------------- NEXT UP FOOTER ----------------------- -->
+<div class="nextup">
+  <p class="kicker">Next up</p>
+  <h2>Lesson 01 — Equality: <code>==</code> versus <code>equals</code></h2>
+  <p>We stop describing the broken answer and write the correct one. By the end of it, <code>identicalRecordsAreNotEqualYet</code> gets renamed and its assertion flipped — the first repair of the course.</p>
+</div>
+
+<!-- ---------------------------- BOTTOM NAV --------------------------- -->
+<nav class="lesson-nav" aria-label="Lesson navigation">
+  <span class="nav-card is-disabled">
+    <span class="nav-kicker">← Prev · none</span>
+    <span class="nav-title">This is the first lesson</span>
+  </span>
+
+  <a class="nav-map" href="index.html">↑ Course map</a>
+
+  <span class="nav-card nav-next is-disabled">
+    <span class="nav-kicker">Next · Lesson 01 → (not written yet)</span>
+    <span class="nav-title">Equality: == versus equals</span>
+  </span>
+</nav>
+
+<p class="position">Lesson 00 of 05 — Core Java Course 03: Object Contracts: equals, hashCode &amp; Comparable</p>
+
+</main>
+</div>
+</body>
+</html>

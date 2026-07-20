@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Course Map — Core Java 03: Object Contracts</title>
+<link rel="stylesheet" href="assets/lesson.css">
+</head>
+<body>
+
+<div class="hub">
+
+<header class="banner">
+  <p class="kicker">Core Java In-Depth · Course 03 of 20</p>
+  <h1>Object Contracts: equals, hashCode &amp; Comparable</h1>
+  <p class="subtitle">Every object silently signs four agreements — equality, hashing, ordering and string form. This course breaks each one in front of you, then repairs it, using a record-deduplication engine that visibly misbehaves when a contract is violated.</p>
+  <p class="meta">
+    <strong>Project:</strong> <code>dedup-engine</code> — plain Java, no frameworks · <strong>Pinned:</strong> Java 21 (LTS), JUnit 5.13.4, Surefire 3.5.2<br>
+    <strong>Prerequisites:</strong> Course 01 (JVM Internals &amp; Memory Management), Course 02 (OOP In Depth)
+  </p>
+</header>
+
+<!-- ============================ ROADMAP ============================== -->
+<h2 class="hub-section-title">Where you are</h2>
+
+<figure class="fig">
+<svg viewBox="0 0 720 232" role="img" aria-label="Course roadmap showing six stages from Lesson 00 to Lesson 05. Lesson 00, the kickoff, is complete. Lesson 01 on equals is the next one to do and is marked 'you are here'. Lessons 02 through 05 covering hashCode, Comparable, toString and records are still planned.">
+  <defs>
+    <marker id="hub-head" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" class="fig-head"/>
+    </marker>
+  </defs>
+
+  <!-- the track -->
+  <line x1="60" y1="118" x2="648" y2="118" class="fig-arrow" marker-end="url(#hub-head)"/>
+
+  <!-- YOU ARE HERE flag over lesson 01 -->
+  <rect x="122" y="30" width="116" height="28" rx="8" class="fig-data"/>
+  <text x="180" y="49" text-anchor="middle" class="fig-s fig-t-data">YOU ARE HERE</text>
+  <path d="M180,58 L180,88" class="fig-arrow" marker-end="url(#hub-head)"/>
+
+  <!-- node 00 : done -->
+  <circle cx="60" cy="118" r="22" class="fig-good"/>
+  <text x="60" y="123" text-anchor="middle" class="fig-h fig-t-good">00</text>
+  <text x="60" y="164" text-anchor="middle" class="fig-l fig-t-good">Kickoff</text>
+  <text x="60" y="180" text-anchor="middle" class="fig-s">scaffold +</text>
+  <text x="60" y="193" text-anchor="middle" class="fig-s">the four</text>
+  <text x="60" y="206" text-anchor="middle" class="fig-s">contracts</text>
+
+  <!-- node 01 : next -->
+  <circle cx="180" cy="118" r="22" class="fig-data"/>
+  <text x="180" y="123" text-anchor="middle" class="fig-h fig-t-data">01</text>
+  <text x="180" y="164" text-anchor="middle" class="fig-l fig-t-data">equals</text>
+  <text x="180" y="180" text-anchor="middle" class="fig-s">== vs equals,</text>
+  <text x="180" y="193" text-anchor="middle" class="fig-s">the five</text>
+  <text x="180" y="206" text-anchor="middle" class="fig-s">rules</text>
+
+  <!-- node 02 -->
+  <circle cx="300" cy="118" r="22" class="fig-ghost"/>
+  <text x="300" y="123" text-anchor="middle" class="fig-h">02</text>
+  <text x="300" y="164" text-anchor="middle" class="fig-l">hashCode</text>
+  <text x="300" y="180" text-anchor="middle" class="fig-s">the joint</text>
+  <text x="300" y="193" text-anchor="middle" class="fig-s">contract;</text>
+  <text x="300" y="206" text-anchor="middle" class="fig-s">dedup works</text>
+
+  <!-- node 03 -->
+  <circle cx="420" cy="118" r="22" class="fig-ghost"/>
+  <text x="420" y="123" text-anchor="middle" class="fig-h">03</text>
+  <text x="420" y="164" text-anchor="middle" class="fig-l">Comparable</text>
+  <text x="420" y="180" text-anchor="middle" class="fig-s">ordering;</text>
+  <text x="420" y="193" text-anchor="middle" class="fig-s">TreeSet vs</text>
+  <text x="420" y="206" text-anchor="middle" class="fig-s">HashSet</text>
+
+  <!-- node 04 -->
+  <circle cx="540" cy="118" r="22" class="fig-ghost"/>
+  <text x="540" y="123" text-anchor="middle" class="fig-h">04</text>
+  <text x="540" y="164" text-anchor="middle" class="fig-l">toString</text>
+  <text x="540" y="180" text-anchor="middle" class="fig-s">readable logs;</text>
+  <text x="540" y="193" text-anchor="middle" class="fig-s">the Objects</text>
+  <text x="540" y="206" text-anchor="middle" class="fig-s">utilities</text>
+
+  <!-- node 05 -->
+  <circle cx="660" cy="118" r="22" class="fig-ghost"/>
+  <text x="660" y="123" text-anchor="middle" class="fig-h">05</text>
+  <text x="660" y="164" text-anchor="middle" class="fig-l">record</text>
+  <text x="660" y="180" text-anchor="middle" class="fig-s">all four,</text>
+  <text x="660" y="193" text-anchor="middle" class="fig-s">generated</text>
+  <text x="660" y="206" text-anchor="middle" class="fig-s">for free</text>
+</svg>
+<figcaption><strong>The arc of the course.</strong> <span class="fig-cap-good">Green</span> = finished; <span class="fig-cap-data">ochre</span> = the lesson you are on; dashed grey = still ahead. Each stage repairs one contract and flips at least one pinned test assertion.</figcaption>
+</figure>
+
+<!-- ============================ LESSONS ============================== -->
+<h2 class="hub-section-title">Lessons</h2>
+
+<ul class="hub-list">
+
+  <li>
+    <a class="hub-card" href="lesson-00-kickoff.html">
+      <span class="hub-num">00</span>
+      <span class="hub-name">Kickoff: The Contracts Every Object Silently Signs</span>
+      <span class="badge done">Done</span>
+      <span class="hub-blurb">The silent duplicate bug; class <code>Object</code> and the four questions; what the default <code>equals</code>, <code>hashCode</code> and <code>toString</code> really do; the Maven scaffold and the three pinning tests.</span>
+    </a>
+  </li>
+
+  <li>
+    <div class="hub-card is-planned">
+      <span class="hub-num">01</span>
+      <span class="hub-name">Equality: <code>==</code> versus <code>equals</code></span>
+      <span class="badge next">Next</span>
+      <span class="hub-blurb">Reference versus logical equality and the string-pool surprise; the five rules of the <code>equals</code> contract, each violated on purpose; a correct <code>equals</code> for <code>CustomerRecord</code>, with the honest <code>getClass</code>-versus-<code>instanceof</code> debate.</span>
+    </div>
+  </li>
+
+  <li>
+    <div class="hub-card is-planned">
+      <span class="hub-num">02</span>
+      <span class="hub-name">hashCode and the joint contract</span>
+      <span class="badge planned">Planned</span>
+      <span class="hub-blurb">How hash-based collections use <code>hashCode</code>; equal objects must have equal hashes — the "my record vanished from the HashSet" bug reproduced; <code>Objects.hash</code> and by hand; dedup finally works.</span>
+    </div>
+  </li>
+
+  <li>
+    <div class="hub-card is-planned">
+      <span class="hub-num">03</span>
+      <span class="hub-name">Ordering: Comparable and Comparator</span>
+      <span class="badge planned">Planned</span>
+      <span class="hub-blurb">Natural ordering versus external comparators; the <code>compareTo</code> contract; consistency with equals and the <code>TreeSet</code>-versus-<code>HashSet</code> disagreement; comparator combinators and multi-key sorting.</span>
+    </div>
+  </li>
+
+  <li>
+    <div class="hub-card is-planned">
+      <span class="hub-num">04</span>
+      <span class="hub-name">toString and the Objects utilities</span>
+      <span class="badge planned">Planned</span>
+      <span class="hub-blurb"><code>toString</code> for humans and logs, and what a good one contains; <code>Objects.equals</code>, <code>Objects.hashCode</code>, <code>Objects.requireNonNull</code> and why they beat hand-rolled null checks.</span>
+    </div>
+  </li>
+
+  <li>
+    <div class="hub-card is-planned">
+      <span class="hub-num">05</span>
+      <span class="hub-name">Records: the contracts for free</span>
+      <span class="badge planned">Planned</span>
+      <span class="hub-blurb">What <code>record</code> generates and exactly what it guarantees; when a record is right and when a class still wins; <code>CustomerRecord</code> rewritten as a record, before and after — plus the connect-the-dots course recap.</span>
+    </div>
+  </li>
+
+</ul>
+
+<!-- =========================== COURSE DOCS =========================== -->
+<h2 class="hub-section-title">Course reference documents</h2>
+
+<ul class="hub-list">
+  <li>
+    <a class="hub-card" href="../almanac.md">
+      <span class="hub-num">▤</span>
+      <span class="hub-name">almanac.md</span>
+      <span class="hub-blurb">The living cheat-sheet: every rule of thumb, contract and gotcha this course produces, appended lesson by lesson. Reread this before interviews.</span>
+    </a>
+  </li>
+  <li>
+    <a class="hub-card" href="../glossary.md">
+      <span class="hub-num">▤</span>
+      <span class="hub-name">glossary.md</span>
+      <span class="hub-blurb">Every term introduced, in plain language, with the lesson it first appeared in. The hover tooltips inside lessons quote these definitions.</span>
+    </a>
+  </li>
+  <li>
+    <a class="hub-card" href="../troubleshooting.md">
+      <span class="hub-num">▤</span>
+      <span class="hub-name">troubleshooting.md</span>
+      <span class="hub-blurb">The errors this course's setup and code tend to produce, decoded, with the fix for each.</span>
+    </a>
+  </li>
+  <li>
+    <a class="hub-card" href="../README.md">
+      <span class="hub-num">▤</span>
+      <span class="hub-name">README.md</span>
+      <span class="hub-blurb">What <code>dedup-engine</code> is, how to build it, and how to run the app and the tests.</span>
+    </a>
+  </li>
+</ul>
+
+<div class="callout note">
+<p>These four documents stay in Markdown on purpose: they are meant to be read on GitHub, where Markdown renders and HTML does not. Lessons are the opposite — they are HTML so they can carry diagrams, tooltips and simulations offline.</p>
+</div>
+
+<p class="position">Core Java Course 03 of 20 · 6 lessons (00–05) · 1 complete</p>
+
+</div>
+</body>
+</html>
